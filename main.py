@@ -5,6 +5,7 @@ Writes the daily Solana market-research workflow formula to
 /output/entry.txt (1-600 chars, UTF-8), per the competition gate.
 """
 import os
+import sys
 from pathlib import Path
 
 FORMULA = (
@@ -19,13 +20,47 @@ FORMULA = (
     "cap via caching; Sundays run same loop, thresholds x1.5."
 )
 
+MAX_ENTRY_CHARS = 600
+
+
+def validate_formula(text: str) -> str:
+    """Validate the formula against the competition gate before writing.
+
+    The entry must be a single non-blank UTF-8 text of 1-600 characters.
+    Raises ValueError with a clear message on any violation so an invalid
+    entry is never written silently. (Plain ``assert`` is not enough here:
+    it can be disabled entirely with ``python -O``.)
+    """
+    cleaned = text.strip()
+    if not cleaned:
+        raise ValueError("entry is blank: formula must contain non-whitespace text")
+    if len(cleaned) > MAX_ENTRY_CHARS:
+        raise ValueError(
+            f"entry is {len(cleaned)} chars, over the {MAX_ENTRY_CHARS}-char gate"
+        )
+    if "\n" in cleaned or "\r" in cleaned:
+        raise ValueError("entry must be a single text block: no line breaks allowed")
+    bad_controls = [c for c in cleaned if ord(c) < 0x20 and c not in ("\t",)]
+    if bad_controls:
+        raise ValueError(
+            "entry contains control characters: "
+            + ", ".join(f"U+{ord(c):04X}" for c in sorted(set(bad_controls)))
+        )
+    try:
+        cleaned.encode("utf-8")
+    except UnicodeEncodeError as exc:
+        raise ValueError(f"entry is not valid UTF-8: {exc}") from exc
+    return cleaned
+
 
 def main() -> None:
     out_dir = Path(os.environ.get("MAKEFUN_OUTPUT_DIR", "/output"))
+    try:
+        text = validate_formula(FORMULA)
+    except ValueError as exc:
+        print(f"ERROR: invalid entry, refusing to write: {exc}", file=sys.stderr)
+        raise SystemExit(1) from exc
     out_dir.mkdir(parents=True, exist_ok=True)
-    text = FORMULA.strip()
-    assert 1 <= len(text) <= 600, f"entry length {len(text)} outside 1-600"
-    assert text.strip(), "entry must not be only whitespace"
     (out_dir / "entry.txt").write_text(text, encoding="utf-8")
     print(f"wrote entry.txt ({len(text)} chars)")
 
